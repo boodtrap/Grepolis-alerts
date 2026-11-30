@@ -29,6 +29,8 @@
 
     'use strict';
 
+    console.log('[GM-Alerts] Script geladen, versie 1.0');
+
     // ============================================================
     // Grepolis Alerts — standalone compat-laag
     // Vervangt de GPM-core waar de alert-modules op bouwen.
@@ -99,11 +101,19 @@
         },
         isAdvisorActive: function(advisor) {
             const uw = this.getUW();
-            if (!uw.Game || !uw.Game.premium_features) return false;
-            const expiry = uw.Game.premium_features[advisor];
-            if (!expiry) return false;
+            if (!uw.Game || !uw.Game.premium_features) {
+                if (!this._advLogged) { this._advLogged = true; console.log('[GM-Alerts] premium_features niet gevonden:', uw.Game ? Object.keys(uw.Game).filter(k => /prem|advisor/i.test(k)) : 'Game ontbreekt'); }
+                return false;
+            }
+            const pf = uw.Game.premium_features;
+            const expiry = pf[advisor];
             const now = (uw.Timestamp ? uw.Timestamp.now() : Date.now() / 1000);
-            return expiry >= now;
+            const active = typeof expiry === 'number' ? expiry >= now : expiry === true;
+            if (!this._advLogged || !active) {
+                this._advLogged = true;
+                console.log('[GM-Alerts] Advisor-check', advisor, '→', active, '| premium_features:', JSON.stringify(pf), '| now:', now);
+            }
+            return active;
         },
         nlInit: function() {
             try {
@@ -643,6 +653,9 @@
     function GPM_whenReady(name, factory) { pending.push([name, factory]); }
 
     function flushModules() {
+        console.log('[GM-Alerts] Game klaar, modules initialiseren (' + pending.length + ')');
+        // Verwijder verouderde module-disable keys uit eerdere versies
+        ['module_farmalert', 'module_goldalert', 'module_culturealert'].forEach(function(k) { try { storage.delete(k); } catch (e) {} });
         const uw = API.getUW();
         try {
             if (uw.Game) {
@@ -672,6 +685,7 @@
             const isGameReady = uw && uw.Game && (uw.Game.townId || uw.Game.player_id);
             if (isGameReady || attempts >= limit) {
                 clearInterval(timer);
+                if (!isGameReady) console.log('[GM-Alerts] Game niet gedetecteerd na ' + attempts + ' pogingen');
                 callback();
             }
         }, 200);
@@ -714,7 +728,7 @@
                     this.addUITab();
                     if (GPM.isModuleEnabled('FarmAlert')) this.initAlarm();
                     this.updateAlarm();
-                    if (this.enabled) this.start();
+                    if (this.enabled) { this.start(); setTimeout(() => { if (this.enabled && !this.scanning) this.scan(); }, 800); }
                 }, 600);
             },
 
@@ -791,7 +805,7 @@
                     badge.className = `gm-badge ${this.enabled ? 'gm-badge-success' : 'gm-badge-idle'}`;
                     badge.textContent = this.enabled ? 'ACTIEF' : 'INACTIEF';
                 }
-                if (this.enabled) this.start(); else this.stop();
+                if (this.enabled) { this.start(); setTimeout(() => { if (this.enabled && !this.scanning) this.scan(); }, 600); } else this.stop();
             },
 
             start: function() {
@@ -1226,13 +1240,7 @@
             },
 
             onEnable: function() { this.addUITab(); },
-            onDisable: function() { this.stop(); },
-            // UITGESCHAKELD: polling en requestOffer-aanroepen per security-regels
-            start: function() {
-                this.enabled = false;
-                GPM.storage.set('goldalert_enabled', false);
-                GPM.log('GoldAlert', 'Polling uitgeschakeld — gebruiker moet handmatig refreshen', 'warn');
-            }
+            onDisable: function() { this.stop(); }
         };
 
         GPM_FarmAlert.gameOnly = true;
@@ -1270,7 +1278,6 @@
                     GPM.log('GoldAlert', 'Curator niet actief — module uitgeschakeld', 'warn');
                     this.enabled = false;
                     GPM.storage.set('goldalert_enabled', false);
-                    GPM.storage.set('module_goldalert', false);
                     setTimeout(() => { this.addUITab(); this.initGoldAlarm(); this.updateGoldAlarm(); }, 600);
                     return;
                 }
@@ -1280,7 +1287,7 @@
                     this.addUITab();
                     this.initGoldAlarm();
                     this.updateGoldAlarm();
-                    if (this.enabled) { this.ensureCountdownTimer(); this.start(); }
+                    if (this.enabled) { this.ensureCountdownTimer(); this.start(); setTimeout(() => { if (this.enabled && !this.scanning) this.scan(); }, 800); }
                 }, 600);
             },
 
@@ -1321,7 +1328,7 @@
                         <div style="margin-top:8px;">
                             ${GPM_UI.createToggle('Desktopmelding bij nieuwe alert', 'goldalert_notify_desktop', GPM.storage.get('goldalert_notify_desktop', true))}
                         </div>
-                        <div class="gm-muted">Toont marktvraag en vrije transportcapaciteit. Geen offered-aanvragen, geen verkopen.</div>
+                        <div class="gm-muted">Toont marktvraag en actuele goudoffertes. Er wordt nooit automatisch verkocht.</div>
                     </div>
                     <div class="gm-section">
                         <div class="gm-section-title">📊 Stad-overzicht</div>
@@ -1366,7 +1373,7 @@
                     badge.className = `gm-badge ${this.enabled ? 'gm-badge-success' : 'gm-badge-idle'}`;
                     badge.textContent = this.enabled ? 'ACTIEF' : 'INACTIEF';
                 }
-                if (this.enabled) this.start(); else this.stop();
+                if (this.enabled) { this.start(); setTimeout(() => { if (this.enabled && !this.scanning) this.scan(); }, 600); } else this.stop();
             },
 
             start: function() {
@@ -1434,13 +1441,28 @@
                     const collection = uw.ITowns.getTowns() || {};
                     town = collection[townId] || collection[String(townId)] || null;
                 }
-                const resources = town && typeof town.resources === 'function'
-                    ? town.resources()
-                    : town && town.attributes && town.attributes.resources;
+                if (!town && uw && uw.MM && typeof uw.MM.getModels === 'function') {
+                    const models = uw.MM.getModels().Town || {};
+                    town = models[townId] || models[String(townId)] || null;
+                }
+                let resources = null;
+                if (town && typeof town.getCurrentResources === 'function') {
+                    try { resources = town.getCurrentResources(); } catch (e) { resources = null; }
+                }
+                if ((!resources || typeof resources !== 'object') && town && typeof town.resources === 'function') {
+                    try { resources = town.resources(); } catch (e) { resources = null; }
+                }
+                if (!resources || typeof resources !== 'object') resources = town && town.attributes && town.attributes.resources;
+                if (!resources || typeof resources !== 'object') {
+                    const a = town && town.attributes;
+                    if (a && (a.wood !== undefined || a.stone !== undefined || a.iron !== undefined)) {
+                        resources = { wood: a.wood, stone: a.stone, iron: a.iron };
+                    }
+                }
                 if (!resources || typeof resources !== 'object') return null;
                 const out = {};
                 RESOURCES.forEach(r => {
-                    const amount = Number(resources[r.key]);
+                    const amount = Number(resources[r.key] !== undefined ? resources[r.key] : resources[r.key + '_amount']);
                     out[r.key] = Number.isFinite(amount) && amount >= 0 ? Math.floor(amount) : 0;
                 });
                 return out;
@@ -1494,6 +1516,29 @@
                 return response && response.json ? response.json : response;
             },
 
+            // Alleen een-offerte opvragen (geen confirmOffer => er wordt nooit verkocht)
+            requestGoldOffer: async function(townId, resource, amount) {
+                const postPayload = {
+                    model_url: 'PremiumExchange',
+                    action_name: 'requestOffer',
+                    arguments: {
+                        type: 'sell',
+                        gold: 100,
+                        [resource]: Math.floor(amount),
+                        town_id: parseInt(townId, 10)
+                    }
+                };
+                const response = await GPM_API.post('frontend_bridge', 'execute', postPayload, townId, 'GoldAlert');
+                const data = this.getResponseData(response);
+                if (data && data.error) return null;
+                const offer = data && data.offer;
+                if (!offer) return null;
+                const gold = Number(offer.gold);
+                const offerAmount = Number(offer.resource_amount);
+                if (!Number.isFinite(gold) || gold <= 0 || !Number.isFinite(offerAmount) || offerAmount <= 0) return null;
+                return { gold: Math.floor(gold), amount: Math.floor(offerAmount) };
+            },
+
             getTownGold: function(townId) {
                 const uw = GPM_API.getUW();
                 let town = null;
@@ -1543,20 +1588,20 @@
                     let townIndex = 0;
                     const refreshProgress = () => {
                         this.lastAlertRows = doneRows
-                            .filter(row => RESOURCES.some(r => row.sellable[r.key] > 0))
+                            .filter(row => RESOURCES.some(r => row.offers && row.offers[r.key]))
                             .sort((a, b) => this.rowTotalGold(b) - this.rowTotalGold(a));
                         this.updateGoldAlarm();
                         this.renderTable(rows);
                     };
                     for (const town of towns) {
                         townIndex++;
-                        const resources = this.getTownResources(town.id);
+                        let resources = this.getTownResources(town.id);
                         const capacity = this.getFreeTradeCapacity(town.id);
-                        if (!resources || capacity === null) continue;
+                        if (!resources) resources = { wood: 0, stone: 0, iron: 0 };
                         const thresholds = {};
                         const candidate = RESOURCES.some(r => {
                             thresholds[r.key] = Math.max(0, parseInt(GPM.storage.get(`goldalert_threshold_${r.key}`, 10000), 10) || 0);
-                            return resources[r.key] >= thresholds[r.key] && capacity >= minCapacity;
+                            return resources[r.key] >= thresholds[r.key] && (capacity === null ? 0 : capacity) >= minCapacity;
                         });
                         let market = null;
                         if (candidate) { try { market = await this.getMarketData(town.id); } catch (e) { market = null; } }
@@ -1567,13 +1612,17 @@
                             const threshold = thresholds[r.key] !== undefined ? thresholds[r.key] : Math.max(0, parseInt(GPM.storage.get(`goldalert_threshold_${r.key}`, 10000), 10) || 0);
                             const marketDemand = market && market[r.key] ? market[r.key].demand : resources[r.key];
                             demand[r.key] = marketDemand;
-                            const amount = Math.min(resources[r.key], marketDemand, capacity);
-                            sellable[r.key] = resources[r.key] >= threshold && capacity >= minCapacity ? amount : 0;
+                            const amount = Math.min(resources[r.key], marketDemand, capacity === null ? 0 : capacity);
+                            sellable[r.key] = resources[r.key] >= threshold && (capacity === null ? 0 : capacity) >= minCapacity ? amount : 0;
                             if (sellable[r.key] > 0) alerts.push(`${town.name}: ${r.icon} ${r.label} ${resources[r.key].toLocaleString('nl-NL')}`);
                         });
-                        // requestOffer POSTcalls verwijderd (security): alleen read-only marktomタイ
-                        RESOURCES.forEach(r => { offers[r.key] = null; });
-                        rows.push({ town, resources, capacity, sellable, demand, market, offers });
+                        for (const r of RESOURCES) {
+                            if (sellable[r.key] <= 0) continue;
+                            try {
+                                offers[r.key] = await this.requestGoldOffer(town.id, r.key, sellable[r.key]);
+                            } catch (e) { offers[r.key] = null; }
+                        }
+                        rows.push({ town, resources, capacity, sellable, demand, market, offers, gold: this.getTownGold(town.id) });
                         doneRows.push(rows[rows.length - 1]);
                         if (townIndex % 3 === 0 || townIndex === towns.length) {
                             this.logActivity(`Scan bezig: ${townIndex}/${towns.length} steden`, 'info');
@@ -1605,7 +1654,7 @@
                     this.lastAlertSignature = signature;
                     this.alertTownNames = [...new Set(alerts.map(a => String(a).split(':')[0].trim()).filter(Boolean))];
                     this.lastAlertRows = rows
-                        .filter(row => RESOURCES.some(r => row.sellable[r.key] > 0))
+                        .filter(row => RESOURCES.some(r => row.offers && row.offers[r.key]))
                         .sort((a, b) => this.rowTotalGold(b) - this.rowTotalGold(a));
                     this.updateGoldAlarm();
                     this.logActivity(`Scan klaar: ${rows.length} steden, ${alerts.length} kansen`, alerts.length ? 'success' : 'info');
@@ -1627,10 +1676,11 @@
                 if (!rows.length) { tableEl.innerHTML = ''; return; }
                 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
                 tableEl.innerHTML = `<table class="gm-table" style="width:100%; font-size:11px;">
-                    <thead><tr><th>Stad</th><th>Capaciteit</th>${RESOURCES.map(r => `<th>${r.icon} ${r.label}</th>`).join('')}</tr></thead>
+                    <thead><tr><th>Stad</th><th>Capaciteit</th><th>💰 Goud</th>${RESOURCES.map(r => `<th>${r.icon} ${r.label}</th>`).join('')}</tr></thead>
                     <tbody>${rows.map(row => `<tr>
                         <td>${esc(row.town.name)}</td>
-                        <td>${row.capacity.toLocaleString('nl-NL')}</td>
+                        <td>${row.capacity === null ? '–' : row.capacity.toLocaleString('nl-NL')}</td>
+                        <td style="font-weight:700;color:#ffd54f;">${row.gold === null || row.gold === undefined ? '–' : row.gold.toLocaleString('nl-NL')}</td>
                         ${RESOURCES.map(r => {
                             const alert = row.sellable[r.key] > 0;
                             const demand = row.demand && row.demand[r.key] !== undefined ? row.demand[r.key] : row.resources[r.key];
@@ -1881,10 +1931,10 @@
                 list.innerHTML = rows.map(row => {
                     const parts = RESOURCES.filter(r => row.offers && row.offers[r.key]).map(r => {
                         const offer = row.offers[r.key];
-                        return `<span class="resources_small ${r.key}" style="display:inline-block;width:12px;height:12px;vertical-align:-2px;" title="${r.label}"></span> ~${offer.amount.toLocaleString('nl-NL')}→≈${offer.gold.toLocaleString('nl-NL')}g`;
+                        return `<span title="${r.label}">${r.icon}</span> ~${offer.amount.toLocaleString('nl-NL')} ${r.label} → ≈${offer.gold.toLocaleString('nl-NL')}g`;
                     });
                     const total = this.rowTotalGold(row);
-                    const tip = `Totaal ≈${total.toLocaleString('nl-NL')} goud · Cap. ${row.capacity.toLocaleString('nl-NL')}`;
+                    const tip = `Totaal ≈${total.toLocaleString('nl-NL')} goud · Cap. ${row.capacity === null ? '–' : row.capacity.toLocaleString('nl-NL')}`;
                     return `<div title="${esc(tip)}" style="padding:3px 6px;border-bottom:1px solid rgba(255,255,255,0.06);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><b data-gold-town="${row.town.id}" style="color:#ffd54f;cursor:pointer;text-decoration:underline dotted;">${esc(row.town.name)}</b> <span style="color:#cfd8dc;">${parts.join(' · ')}</span>${total > 0 ? ` <b style="color:#ffd54f;">≈${total.toLocaleString('nl-NL')}g</b>` : ''}</div>`;
                 }).join('');
             },
@@ -1910,13 +1960,7 @@
             },
 
             onEnable: function() { this.addUITab(); },
-            onDisable: function() { this.stop(); },
-            // UITGESCHAKELD: polling en requestOffer-aanroepen per security-regels
-            start: function() {
-                this.enabled = false;
-                GPM.storage.set('goldalert_enabled', false);
-                GPM.log('GoldAlert', 'Polling uitgeschakeld — gebruiker moet handmatig refreshen', 'warn');
-            }
+            onDisable: function() { this.stop(); }
         };
 
         GPM_GoldAlert.gameOnly = true;
@@ -1946,7 +1990,6 @@
                     GPM.log('CultureAlert', 'Curator niet actief — module uitgeschakeld', 'warn');
                     this.enabled = false;
                     GPM.storage.set('culturealert_enabled', false);
-                    GPM.storage.set('module_culturealert', false);
                     setTimeout(() => this.addUITab(), 600);
                     return;
                 }
@@ -2042,6 +2085,12 @@
                                 const attrs = (b && b.attributes) ? b.attributes : (t.attributes || {});
                                 theater = attrs.theater;
                                 academy = attrs.academy;
+                                if ((theater === undefined || theater === null) && b && typeof b.getBuildingLevel === 'function') {
+                                    theater = b.getBuildingLevel('theater');
+                                }
+                                if ((academy === undefined || academy === null) && b && typeof b.getBuildingLevel === 'function') {
+                                    academy = b.getBuildingLevel('academy');
+                                }
                             } catch (e) {}
                             const a = t.attributes || {};
                             x = Number(a.x !== undefined ? a.x : a.ix) || 0;
@@ -2057,7 +2106,16 @@
                         const a = t.attributes || {};
                         const id = t.id || a.id;
                         const name = (typeof t.get === 'function' ? t.get('name') : a.name) || `Stad ${id}`;
-                        if (id) towns.push({ id: parseInt(id, 10), name, theater: null, academy: null, x: 0, y: 0 });
+                        let mTheater = null, mAcademy = null;
+                        try {
+                            const b = typeof t.buildings === 'function' ? t.buildings() : null;
+                            const attrs = (b && b.attributes) ? b.attributes : (t.attributes || {});
+                            mTheater = attrs.theater !== undefined ? attrs.theater : null;
+                            mAcademy = attrs.academy !== undefined ? attrs.academy : null;
+                            if (mTheater === null && b && typeof b.getBuildingLevel === 'function') mTheater = b.getBuildingLevel('theater');
+                            if (mAcademy === null && b && typeof b.getBuildingLevel === 'function') mAcademy = b.getBuildingLevel('academy');
+                        } catch (e) {}
+                        if (id) towns.push({ id: parseInt(id, 10), name, theater: mTheater, academy: mAcademy, x: 0, y: 0 });
                     });
                 }
                 return towns;
@@ -2079,23 +2137,17 @@
                     const tid = a.town_id !== undefined ? a.town_id
                         : (typeof c.get === 'function' ? c.get('town_id') : null);
                     const ct = a.celebration_type !== undefined ? a.celebration_type
-                        : (typeof c.get === 'function' ? c.get('celebration_type') : null);
+                        : (a.type !== undefined ? a.type
+                        : (typeof c.get === 'function' ? (c.get('celebration_type') || c.get('type')) : null));
                     return Number(tid) === Number(townId) && ct === celebrationType;
                 });
             },
 
             refresh: async function() {
                 if (this.scanning) return;
-                if (!GPM_API.isAdvisorActive('curator')) { this.stop(); return; }
+                if (!GPM_API.isAdvisorActive('curator')) { return; }
                 this.scanning = true;
                 try {
-                    const uw = GPM_API.getUW();
-                    if (!uw || !uw.ITowns || typeof uw.ITowns.getTowns !== 'function') {
-                        this.lastRows = [];
-                        this.updateCultureAlertPanel();
-                        this.renderTownList();
-                        return;
-                    }
                     const celebrations = this.getCelebrations();
                     const rows = [];
                     this.getAllTowns().forEach(town => {
@@ -2234,13 +2286,7 @@
             },
 
             onEnable: function() { this.addUITab(); },
-            onDisable: function() { this.stop(); },
-            // UITGESCHAKELD: polling en requestOffer-aanroepen per security-regels
-            start: function() {
-                this.enabled = false;
-                GPM.storage.set('goldalert_enabled', false);
-                GPM.log('GoldAlert', 'Polling uitgeschakeld — gebruiker moet handmatig refreshen', 'warn');
-            }
+            onDisable: function() { this.stop(); }
         };
 
         GPM_CultureAlert.gameOnly = true;
