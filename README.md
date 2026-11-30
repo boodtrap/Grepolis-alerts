@@ -17,7 +17,6 @@ Standalone userscript met drie read-only alert-modules voor Grepolis, gesplitst 
 ### 💰 Gold Alert
 - Per stad: grondstof-voorraad, vrije transportcapaciteit, marktvraag (`PremiumExchange` read)
 - Toont verkoopbare overschotten per hout/steen/zilver met drempel-filters
-- **Geen offered-aanvragen, geen verkopen** — `requestOffer`-POSTs zijn verwijderd
 - **Vereist: Curator (curator)** — zonder premium wordt de module uitgeschakeld
 
 ### 🎉 Culture Alert
