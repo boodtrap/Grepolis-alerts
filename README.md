@@ -4,7 +4,7 @@ Standalone userscript met drie read-only alert-modules voor Grepolis, gesplitst 
 
 | Bestand | Beschrijving |
 |---|---|
-| `GM-Alerts.user.js` | Het script zelf (~2260 regels) |
+| `GM-Alerts.user.js` | Het script zelf (~2304 regels) |
 
 ## Modules
 
