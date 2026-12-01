@@ -346,11 +346,19 @@
 
         styles: `
             #gm-alerts-launcher {
-                position: fixed; right: 8px; bottom: 8px; z-index: 99995;
-                width: 34px; height: 34px; border-radius: 50%;
-                background: linear-gradient(135deg, #e94560, #d83a56);
-                border: 1px solid #ff6b81; color: #fff; font-size: 16px;
-                cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+                position: fixed; top: 1px; left: 480px; z-index: 9999;
+                width: 34px; height: 34px; border-radius: 6px;
+                background-color: #000;
+                border: 1px solid #d4af37;
+                color: #ffd700; font-size: 16px;
+                cursor: pointer;
+                box-shadow: 0 0 5px rgba(212,175,55,0.45), inset 0 0 4px rgba(212,175,55,0.25);
+                display: flex; align-items: center; justify-content: center;
+                transition: box-shadow 0.15s ease, border-color 0.15s ease;
+            }
+            #gm-alerts-launcher:hover {
+                border-color: #ffd700;
+                box-shadow: 0 0 10px rgba(255,215,0,0.7), inset 0 0 6px rgba(255,215,0,0.3);
             }
             #gm-alerts-panel {
                 position: fixed; top: 50px; right: 8px; z-index: 100001;
@@ -453,6 +461,19 @@
             launcher.textContent = '\uD83D\uDD14';
             launcher.title = 'Grepolis Alerts';
             launcher.addEventListener('click', () => this.toggle());
+            const placeLauncher = () => {
+                const gmContainer = document.getElementById('gm-button-container');
+                if (gmContainer) {
+                    const r = gmContainer.getBoundingClientRect();
+                    launcher.style.left = Math.round(r.right + 4) + 'px';
+                    launcher.style.top = Math.max(1, Math.round(r.top)) + 'px';
+                } else {
+                    launcher.style.left = '480px';
+                    launcher.style.top = '1px';
+                }
+            };
+            placeLauncher();
+            setTimeout(placeLauncher, 3000);
             document.body.appendChild(launcher);
 
             this.panel = document.createElement('div');
@@ -1701,7 +1722,7 @@
                 const alarm = document.createElement('div');
                 alarm.id = 'gm-gold-alarm';
                 alarm.style.cssText = 'display:none;width:310px;max-height:190px;background:rgba(22,24,36,0.95);border:1px solid #f9a825;border-radius:6px;color:#fff;font-size:11px;cursor:pointer;overflow:hidden;';
-                alarm.innerHTML = '<div class="gm-alarm-header" style="padding:6px 10px;font-weight:700;color:#ffd54f;border-bottom:1px solid #f9a825;cursor:pointer;">💰 Gold Alert</div><div id="gm-gold-alarm-list" style="max-height:105px;overflow-y:auto;padding:2px 4px;"></div>';
+                alarm.innerHTML = '<div class="gm-alarm-header" style="padding:6px 10px;font-weight:700;color:#ffd54f;border-bottom:1px solid #f9a825;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:6px;">💰 Gold Alert <button id="gm-gold-alarm-scan" title="Nu scannen" style="background:rgba(255,255,255,0.12);border:1px solid #ffd54f;color:#ffd54f;border-radius:4px;padding:1px 7px;font-size:11px;cursor:pointer;line-height:1.2;">🔍</button></div><div id="gm-gold-alarm-list" style="max-height:105px;overflow-y:auto;padding:2px 4px;"></div>';
                 alarm.addEventListener('click', e => {
                     if (e.target.closest('.gm-alarm-header')) return;
                     const main = window.GrepoMain;
@@ -1709,6 +1730,11 @@
                 });
                 const header = alarm.querySelector('.gm-alarm-header');
                 if (header) header.addEventListener('click', () => this.openGoldExchange());
+                const scanBtn = alarm.querySelector('#gm-gold-alarm-scan');
+                if (scanBtn) scanBtn.addEventListener('click', e => {
+                    e.preventDefault(); e.stopPropagation();
+                    if (!this.scanning) this.scan();
+                });
                 GPM.bindHoverTip(alarm, 'Klik op de kop voor Marktplaats (Goudwissel/Verkoop) of op een regel voor die stad, of op het paneel voor GM-paneel');
                 const list = alarm.querySelector('#gm-gold-alarm-list');
                 if (list) list.addEventListener('click', e => {
