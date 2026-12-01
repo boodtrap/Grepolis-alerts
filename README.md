@@ -1,10 +1,10 @@
-# Grepolis-alerts# Grepolis Alerts
+# Grepolis Alerts
 
-Standalone userscript met drie read-only alert-modules voor Grepolis, gesplitst uit **Grepolis Manager**.
+Standalone userscript met drie alert-modules voor Grepolis, gesplitst uit **Grepolis Manager**.
 
 | Bestand | Beschrijving |
 |---|---|
-| `GM-Alerts.user.js` | Het script zelf (~2330 regels) |
+| `GM-Alerts.user.js` | Het script zelf (~2300 regels) |
 
 ## Modules
 
@@ -17,6 +17,8 @@ Standalone userscript met drie read-only alert-modules voor Grepolis, gesplitst 
 ### 💰 Gold Alert
 - Per stad: grondstof-voorraad, vrije transportcapaciteit, marktvraag (`PremiumExchange` read)
 - Toont verkoopbare overschotten per hout/steen/zilver met drempel-filters
+- Gold-schattingen (`≈Xg`) via `requestOffer` — **alleen bij handmatige scan**, nooit `confirmOffer` (er wordt nooit verkocht)
+- Scan-knop 🔍 zit in de alarm-header (rechtsboven) én in de tab
 - **Vereist: Curator (curator)** — zonder premium wordt de module uitgeschakeld
 
 ### 🎉 Culture Alert
@@ -27,20 +29,19 @@ Standalone userscript met drie read-only alert-modules voor Grepolis, gesplitst 
 
 ## Werking
 
-- Launcher-knop 🔔 rechtsonder opent het paneel met 3 tabs
-- **Alle scans zijn handmatig** ("🔍 Nu scannen") — er is géén timer-gestuurde server-polling
-- Overgebleven intervals (1s alarm-update, 20s lokale refresh) lezen alleen client-side game-modellen
+- Vierkante 🔔-launcher (zelfde stijl als de GM-knop) linksboven, op `top:1px; left:480px`
+- **Scans zijn user-initiated**: toggle aanzetten, pageload (als module al aan staat), "🔍 Nu scannen" of de 🔍 in de alarm-header
+- Geen timer-gestuurde server-polling; overgebleven intervals (1s alarm-update, 20s lokale refresh) lezen alleen client-side game-modellen
 - Instellingen opgeslagen via `GM_setValue` + `localStorage`-mirror (`gm_`-prefix)
 
 ## Privacy & regels
 
 - Geen externe uploads: geen Discord, geen Supabase, geen GrepoData
-- Alleen `GET`-requests naar `*.grepolis.com` (read-only), alleen bij gebruikersinitiatief
+- Game-requests alleen bij gebruikersinitiatief; `requestOffer` is dezelfde call als het openen van de Goudwissel (read-only voor gamestate)
 - Geen secrets in export; `@match` beperkt tot `https://zz34.grepolis.com/*`
 - `@privacy`-metadata in de header
 
 ## Bekende beperkingen
 
-- Scan-interval-velden in Farm/Gold Alert zijn overbodig geworden (scans zijn handmatig)
-- Gold Alert toont geen "≈goud"-offerte-schatting (vereiste `requestOffer`-POST is verwijderd)
+- Scan-interval-velden in Farm/Gold Alert zijn overbodig (scans zijn handmatig)
 - Werkt alleen op wereld **zz34**
