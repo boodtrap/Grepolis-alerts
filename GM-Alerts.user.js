@@ -461,19 +461,6 @@
             launcher.textContent = '\uD83D\uDD14';
             launcher.title = 'Grepolis Alerts';
             launcher.addEventListener('click', () => this.toggle());
-            const placeLauncher = () => {
-                const gmContainer = document.getElementById('gm-button-container');
-                if (gmContainer) {
-                    const r = gmContainer.getBoundingClientRect();
-                    launcher.style.left = Math.round(r.right + 4) + 'px';
-                    launcher.style.top = Math.max(1, Math.round(r.top)) + 'px';
-                } else {
-                    launcher.style.left = '480px';
-                    launcher.style.top = '1px';
-                }
-            };
-            placeLauncher();
-            setTimeout(placeLauncher, 3000);
             document.body.appendChild(launcher);
 
             this.panel = document.createElement('div');
