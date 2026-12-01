@@ -1,15 +1,11 @@
 // ==UserScript==
-// @name         Grepolis Alerts
-// @namespace    https://github.com/zambia1972/Grepolis-Alerts
+// @name         GM-Alerts
 // @version      1.0
-// @description  Farm Alert, Gold Alert en Culture Alert — read-only monitoring van boerendorpen, marktdata en cultuur. Geen externe uploads, geen server-acties, geen automated polling. Scans alleen op gebruikersinitiatief.
+// @description  Farm Alert, Gold Alert en Culture Alert — monitoring van boerendorpen, marktdata en cultuur. Geen externe uploads of polling; scans alleen op gebruikersinitiatief; gold-waarden alleen na expliciete klik (requestOffer, nooit confirmOffer).
 // @author       Zambia1972, Copyright (c) 2025
 // @copyright    Copyright (c) 2025, Zambia1972
 // @match        https://zz34.grepolis.com/*
-// @icon         https://raw.githubusercontent.com/zambia1972/Grepolis-Manager/main/icons/icioon-GM.png
-// @resource     iconGM https://raw.githubusercontent.com/zambia1972/Grepolis-Manager/main/icons/icioon-GM.png
 // @grant        GM_getValue
-// @grant        GM_getResourceURL
 // @grant        GM_setValue
 // @grant        GM_deleteValue
 // @grant        GM_addStyle
@@ -22,8 +18,7 @@
 // @grant        unsafeWindow
 // @grant        GM_listValues
 // @connect      *.grepolis.com
-// @connect      raw.githubusercontent.com
-// @privacy      Geen persoonsgegevens worden gedeeld met externe servers. Alle instellingen worden lokaal opgeslagen via GM_setValue/localStorage. Game-requests zijn read-only (GET) en alleen op gebruikersinitiatief; er worden geen POST-acties, uploads of polls uitgevoerd. Notificaties via GM_notification blijven lokaal.
+// @privacy      Geen persoonsgegevens worden gedeeld met externe servers. Er worden geen externe resources geladen; resource-iconen gebruiken de sprite-afbeelding van Grepolis' eigen CDN (gpzz.innogamescdn.com), dezelfde server die de game-UI zelf gebruikt. Alle instellingen worden lokaal opgeslagen via GM_setValue/localStorage. Game-requests: scanhale van marktdata via GET (alleen bij handmatige scan of toggle); Gold Alert stuurt uitsluitend bij een expliciete gebruikersklik op een 💰-knop één requestOffer-POST (informatief, er wordt nooit verkocht — geen confirmOffer). Notificaties via GM_notification blijven lokaal.
 // ==/UserScript==
 
 
@@ -440,7 +435,8 @@
             #gm-alarm-stack { position: fixed; left: 8px; bottom: 8px; z-index: 99996; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
             #gm-alarm-stack > #gm-farm-alarm, #gm-alarm-stack > #gm-culturealert-panel, #gm-alarm-stack > #gm-gold-alarm { position: static !important; top: auto !important; right: auto !important; bottom: auto !important; left: auto !important; }
             #gm-alarm-stack > #gm-farm-alarm { order: 1; } #gm-alarm-stack > #gm-culturealert-panel { order: 2; } #gm-alarm-stack > #gm-gold-alarm { order: 3; }
-            #gm-alarm-stack > #gm-farm-alarm, #gm-alarm-stack > #gm-culturealert-panel, #gm-alarm-stack > #gm-gold-alarm { width: 310px !important; box-sizing: border-box; }
+            #gm-alarm-stack > #gm-farm-alarm, #gm-alarm-stack > #gm-culturealert-panel { width: 310px !important; box-sizing: border-box; }
+            #gm-alarm-stack > #gm-gold-alarm { width: 430px !important; box-sizing: border-box; }
             #gm-farm-alarm { display: none; padding: 7px 11px; background: rgba(22,24,36,0.94); border: 1px solid #e94560; border-radius: 5px; color: #fff; font-size: 11px; cursor: pointer; }
             #gm-farm-alarm.visible { display: block; } #gm-farm-alarm.ready { border-color: #4caf50; color: #a5d6a7; }
             .gm-alarm-header { font-weight: 700; }
@@ -1253,8 +1249,7 @@
 
         GPM_FarmAlert.gameOnly = true;
 
-        if (typeof unsafeWindow !== 'undefined') unsafeWindow.GPM_FarmAlert = GPM_FarmAlert;
-        window.GPM_FarmAlert = GPM_FarmAlert;
+
 
         if (typeof GPM_FarmAlert.init === 'function') {
             try { GPM_FarmAlert.init(); GPM_FarmAlert.initialized = true; }
@@ -1266,9 +1261,9 @@
     });
 
     const RESOURCES = [
-        { key: 'wood', label: 'Hout', icon: '🪵' },
-        { key: 'stone', label: 'Steen', icon: '🪨' },
-        { key: 'iron', label: 'Zilver', icon: '⚙️' }
+        { key: 'wood', label: 'Hout', icon: '🪵', sprite: '0 -671px' },
+        { key: 'stone', label: 'Steen', icon: '🪨', sprite: '-698px -647px' },
+        { key: 'iron', label: 'Zilver', icon: '⚙️', sprite: '-648px -647px' }
     ];
 
     GPM_whenReady('GoldAlert', () => {
@@ -1526,6 +1521,7 @@
 
             // Alleen een-offerte opvragen (geen confirmOffer => er wordt nooit verkocht)
             requestGoldOffer: async function(townId, resource, amount) {
+                if (!GPM_API.isAdvisorActive || !GPM_API.isAdvisorActive('curator')) return null;
                 const postPayload = {
                     model_url: 'PremiumExchange',
                     action_name: 'requestOffer',
@@ -1596,8 +1592,8 @@
                     let townIndex = 0;
                     const refreshProgress = () => {
                         this.lastAlertRows = doneRows
-                            .filter(row => RESOURCES.some(r => row.offers && row.offers[r.key]))
-                            .sort((a, b) => this.rowTotalGold(b) - this.rowTotalGold(a));
+                            .filter(row => RESOURCES.some(r => row.sellable && row.sellable[r.key] > 0))
+                            .sort((a, b) => this.rowTotalSellable(b) - this.rowTotalSellable(a));
                         this.updateGoldAlarm();
                         this.renderTable(rows);
                     };
@@ -1624,12 +1620,6 @@
                             sellable[r.key] = resources[r.key] >= threshold && (capacity === null ? 0 : capacity) >= minCapacity ? amount : 0;
                             if (sellable[r.key] > 0) alerts.push(`${town.name}: ${r.icon} ${r.label} ${resources[r.key].toLocaleString('nl-NL')}`);
                         });
-                        for (const r of RESOURCES) {
-                            if (sellable[r.key] <= 0) continue;
-                            try {
-                                offers[r.key] = await this.requestGoldOffer(town.id, r.key, sellable[r.key]);
-                            } catch (e) { offers[r.key] = null; }
-                        }
                         rows.push({ town, resources, capacity, sellable, demand, market, offers, gold: this.getTownGold(town.id) });
                         doneRows.push(rows[rows.length - 1]);
                         if (townIndex % 3 === 0 || townIndex === towns.length) {
@@ -1661,9 +1651,10 @@
                     }
                     this.lastAlertSignature = signature;
                     this.alertTownNames = [...new Set(alerts.map(a => String(a).split(':')[0].trim()).filter(Boolean))];
+                    this.lastRows = rows;
                     this.lastAlertRows = rows
-                        .filter(row => RESOURCES.some(r => row.offers && row.offers[r.key]))
-                        .sort((a, b) => this.rowTotalGold(b) - this.rowTotalGold(a));
+                        .filter(row => RESOURCES.some(r => row.sellable && row.sellable[r.key] > 0))
+                        .sort((a, b) => this.rowTotalSellable(b) - this.rowTotalSellable(a));
                     this.updateGoldAlarm();
                     this.logActivity(`Scan klaar: ${rows.length} steden, ${alerts.length} kansen`, alerts.length ? 'success' : 'info');
                 } catch (error) {
@@ -1684,7 +1675,7 @@
                 if (!rows.length) { tableEl.innerHTML = ''; return; }
                 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
                 tableEl.innerHTML = `<table class="gm-table" style="width:100%; font-size:11px;">
-                    <thead><tr><th>Stad</th><th>Capaciteit</th><th>💰 Goud</th>${RESOURCES.map(r => `<th>${r.icon} ${r.label}</th>`).join('')}</tr></thead>
+                    <thead><tr><th>Stad</th><th>Capaciteit</th><th>💰 Goud</th>${RESOURCES.map(r => `<th><span style="display:inline-block;width:25px;height:20px;background:url(https://gpzz.innogamescdn.com/images/game/autogenerated/layout/layout_74c2e47.png) no-repeat ${r.sprite};"></span> ${r.label}</th>`).join('')}</tr></thead>
                     <tbody>${rows.map(row => `<tr>
                         <td>${esc(row.town.name)}</td>
                         <td>${row.capacity === null ? '–' : row.capacity.toLocaleString('nl-NL')}</td>
@@ -1694,13 +1685,48 @@
                             const demand = row.demand && row.demand[r.key] !== undefined ? row.demand[r.key] : row.resources[r.key];
                             const offer = row.offers && row.offers[r.key];
                             const tip = `Marktvraag: ${Number(demand).toLocaleString('nl-NL')}${offer ? ` · ≈${offer.gold.toLocaleString('nl-NL')} goud` : ''}`;
-                            return `<td style="${alert ? 'color:#ffd54f;font-weight:700;' : ''}" title="${tip}">${row.resources[r.key].toLocaleString('nl-NL')}${alert ? ` <small>(~${row.sellable[r.key].toLocaleString('nl-NL')}${offer ? ` →${offer.gold}` : ''})</small>` : ''}</td>`;
+                            return `<td style="${alert ? 'color:#ffd54f;font-weight:700;' : ''}" title="${tip}">${row.resources[r.key].toLocaleString('nl-NL')}${alert ? ` <small>(~${row.sellable[r.key].toLocaleString('nl-NL')}${offer ? ` →${offer.gold}g` : ''}) <button class="gm-gold-fetch" data-town="${row.town.id}" data-res="${r.key}" data-amount="${row.sellable[r.key]}" title="Gold-waarde ophalen (1 request)" style="background:rgba(255,213,79,0.15);border:1px solid #ffd54f;color:#ffd54f;border-radius:3px;padding:0 3px;font-size:9px;cursor:pointer;line-height:1.4;vertical-align:1px;">💰</button></small>` : ''}</td>`;
                         }).join('')}
                     </tr>`).join('')}</tbody></table>`;
+                tableEl.onclick = (e) => {
+                    const btn = e.target.closest('.gm-gold-fetch');
+                    if (!btn) return;
+                    e.preventDefault();
+                    this.fetchGoldOffer(btn.getAttribute('data-town'), btn.getAttribute('data-res'), parseInt(btn.getAttribute('data-amount'), 10) || 0, btn);
+                };
             },
 
             rowTotalGold: function(row) {
                 return RESOURCES.reduce((sum, r) => sum + (row.offers && row.offers[r.key] ? row.offers[r.key].gold : 0), 0);
+            },
+
+            rowTotalSellable: function(row) {
+                return RESOURCES.reduce((sum, r) => sum + (row.sellable ? (row.sellable[r.key] || 0) : 0), 0);
+            },
+
+            // Expliciete gebruikersklik = exact één requestOffer voor één stad+resource. Geen polling.
+            fetchGoldOffer: async function(townId, resourceKey, sellableAmount, btn) {
+                if (!GPM_API.isAdvisorActive || !GPM_API.isAdvisorActive('curator')) {
+                    this.logActivity('Curator (premium) vereist.', 'warn');
+                    return;
+                }
+                const row = (this.lastRows || this.lastAlertRows || []).find(r => String(r.town.id) === String(townId));
+                if (!row) return;
+                row.offers = row.offers || {};
+                if (row.offers[resourceKey]) { this.updateGoldAlarm(); this.renderTable(this.lastRows || []); return; }
+                if (btn) { btn.style.opacity = '0.5'; btn.style.pointerEvents = 'none'; }
+                try {
+                    const offer = await this.requestGoldOffer(townId, resourceKey, sellableAmount);
+                    row.offers[resourceKey] = offer || null;
+                    const goldTxt = offer ? `≈${offer.gold.toLocaleString('nl-NL')}g` : 'geen bod';
+                    this.logActivity(`💰 ${row.town.name} ${resourceKey}: ${goldTxt}`, offer ? 'success' : 'warn');
+                } catch (e) {
+                    this.logActivity(`Offer ophalen mislukt: ${e.message}`, 'error');
+                } finally {
+                    if (btn) { btn.style.opacity = ''; btn.style.pointerEvents = ''; }
+                    this.updateGoldAlarm();
+                    this.renderTable(this.lastRows || []);
+                }
             },
 
             // ---------- Paneel linksonder ----------
@@ -1708,8 +1734,8 @@
                 if (document.getElementById('gm-gold-alarm')) return;
                 const alarm = document.createElement('div');
                 alarm.id = 'gm-gold-alarm';
-                alarm.style.cssText = 'display:none;width:310px;max-height:190px;background:rgba(22,24,36,0.95);border:1px solid #f9a825;border-radius:6px;color:#fff;font-size:11px;cursor:pointer;overflow:hidden;';
-                alarm.innerHTML = '<div class="gm-alarm-header" style="padding:6px 10px;font-weight:700;color:#ffd54f;border-bottom:1px solid #f9a825;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:6px;">💰 Gold Alert <button id="gm-gold-alarm-scan" title="Nu scannen" style="background:rgba(255,255,255,0.12);border:1px solid #ffd54f;color:#ffd54f;border-radius:4px;padding:1px 7px;font-size:11px;cursor:pointer;line-height:1.2;">🔍</button></div><div id="gm-gold-alarm-list" style="max-height:105px;overflow-y:auto;padding:2px 4px;"></div>';
+                alarm.style.cssText = 'display:none;width:430px;max-height:260px;background:rgba(22,24,36,0.95);border:1px solid #f9a825;border-radius:6px;color:#fff;font-size:11px;cursor:pointer;overflow:hidden;';
+                alarm.innerHTML = '<div class="gm-alarm-header" style="padding:0;font-weight:700;color:#ffd54f;border-bottom:1px solid #f9a825;cursor:pointer;"><div style="padding:6px 10px;display:flex;justify-content:space-between;align-items:center;gap:6px;">💰 Gold Alert <button id="gm-gold-alarm-scan" title="Nu scannen" style="background:rgba(255,255,255,0.12);border:1px solid #ffd54f;color:#ffd54f;border-radius:4px;padding:1px 7px;font-size:11px;cursor:pointer;line-height:1.2;">🔍</button></div><div onclick="event.stopPropagation()" style="display:flex;align-items:center;padding:3px 10px 4px;font-size:10px;font-weight:600;opacity:.9;border-top:1px solid rgba(255,213,79,0.25);"><span style="flex:1;min-width:0;">Stad</span><span style="width:68px;text-align:right;" title="Hout"><span style="display:inline-block;width:25px;height:20px;background:url(https://gpzz.innogamescdn.com/images/game/autogenerated/layout/layout_74c2e47.png) no-repeat 0 -671px;"></span></span><span style="width:68px;text-align:right;" title="Steen"><span style="display:inline-block;width:25px;height:20px;background:url(https://gpzz.innogamescdn.com/images/game/autogenerated/layout/layout_74c2e47.png) no-repeat -698px -647px;"></span></span><span style="width:68px;text-align:right;" title="Zilver"><span style="display:inline-block;width:25px;height:20px;background:url(https://gpzz.innogamescdn.com/images/game/autogenerated/layout/layout_74c2e47.png) no-repeat -648px -647px;"></span></span></div></div><div id="gm-gold-alarm-list" style="max-height:125px;overflow-y:auto;padding:2px 4px;"></div>';
                 alarm.addEventListener('click', e => {
                     if (e.target.closest('.gm-alarm-header')) return;
                     const main = window.GrepoMain;
@@ -1721,6 +1747,13 @@
                 if (scanBtn) scanBtn.addEventListener('click', e => {
                     e.preventDefault(); e.stopPropagation();
                     if (!this.scanning) this.scan();
+                });
+                const goldList = alarm.querySelector('#gm-gold-alarm-list');
+                if (goldList) goldList.addEventListener('click', e => {
+                    const btn = e.target.closest('.gm-gold-fetch');
+                    if (!btn) return;
+                    e.preventDefault(); e.stopPropagation();
+                    this.fetchGoldOffer(btn.getAttribute('data-town'), btn.getAttribute('data-res'), parseInt(btn.getAttribute('data-amount'), 10) || 0, btn);
                 });
                 GPM.bindHoverTip(alarm, 'Klik op de kop voor Marktplaats (Goudwissel/Verkoop) of op een regel voor die stad, of op het paneel voor GM-paneel');
                 const list = alarm.querySelector('#gm-gold-alarm-list');
@@ -1942,13 +1975,15 @@
                 }
                 alarm.style.borderColor = '#f9a825';
                 list.innerHTML = rows.map(row => {
-                    const parts = RESOURCES.filter(r => row.offers && row.offers[r.key]).map(r => {
-                        const offer = row.offers[r.key];
-                        return `<span title="${r.label}">${r.icon}</span> ~${offer.amount.toLocaleString('nl-NL')} ${r.label} → ≈${offer.gold.toLocaleString('nl-NL')}g`;
-                    });
-                    const total = this.rowTotalGold(row);
-                    const tip = `Totaal ≈${total.toLocaleString('nl-NL')} goud · Cap. ${row.capacity === null ? '–' : row.capacity.toLocaleString('nl-NL')}`;
-                    return `<div title="${esc(tip)}" style="padding:3px 6px;border-bottom:1px solid rgba(255,255,255,0.06);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><b data-gold-town="${row.town.id}" style="color:#ffd54f;cursor:pointer;text-decoration:underline dotted;">${esc(row.town.name)}</b> <span style="color:#cfd8dc;">${parts.join(' · ')}</span>${total > 0 ? ` <b style="color:#ffd54f;">≈${total.toLocaleString('nl-NL')}g</b>` : ''}</div>`;
+                    const cells = RESOURCES.map(r => {
+                        const amt = row.sellable && row.sellable[r.key] > 0 ? row.sellable[r.key] : 0;
+                        const offer = row.offers && row.offers[r.key];
+                        const goldTxt = offer ? ` ≈${offer.gold.toLocaleString('nl-NL')}g` : '';
+                        const fetched = !!(row.offers && row.offers[r.key]);
+                        return `<span class="gm-gold-fetch" data-town="${row.town.id}" data-res="${r.key}" data-amount="${amt}" title="${r.label}: ~${amt}${fetched ? ' · ≈' + (offer ? offer.gold.toLocaleString('nl-NL') : '0') + 'g' : ' · klik voor gold-waarde (1 request)'}" style="width:68px;text-align:right;cursor:${amt > 0 ? 'pointer' : 'default'};color:${amt > 0 ? '#ffd54f' : '#3a3f4d'};font-weight:${amt > 0 ? '700' : '400'};">${amt > 0 ? '~' + amt.toLocaleString('nl-NL') + goldTxt + ' <span style="font-size:9px;opacity:.8;">💰</span>' : '–'}</span>`;
+                    }).join('');
+                    const tip = RESOURCES.map(r => `${r.label}: ~${(row.sellable && row.sellable[r.key]) || 0}`).join(' · ') + ` · Cap. ${row.capacity === null ? '–' : row.capacity.toLocaleString('nl-NL')}`;
+                    return `<div title="${esc(tip)}" style="display:flex;align-items:center;padding:2px 6px;border-bottom:1px solid rgba(255,255,255,0.06);font-size:11px;white-space:nowrap;"><b data-gold-town="${row.town.id}" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:#ffd54f;cursor:pointer;text-decoration:underline dotted;font-weight:600;">${esc(row.town.name)}</b>${cells}</div>`;
                 }).join('');
             },
 
@@ -1978,8 +2013,7 @@
 
         GPM_GoldAlert.gameOnly = true;
 
-        if (typeof unsafeWindow !== 'undefined') unsafeWindow.GPM_GoldAlert = GPM_GoldAlert;
-        window.GPM_GoldAlert = GPM_GoldAlert;
+
 
         if (typeof GPM_GoldAlert.init === 'function') {
             try { GPM_GoldAlert.init(); GPM_GoldAlert.initialized = true; }
@@ -2304,8 +2338,7 @@
 
         GPM_CultureAlert.gameOnly = true;
 
-        if (typeof unsafeWindow !== 'undefined') unsafeWindow.GPM_CultureAlert = GPM_CultureAlert;
-        window.GPM_CultureAlert = GPM_CultureAlert;
+
 
         if (typeof GPM_CultureAlert.init === 'function') {
             try { GPM_CultureAlert.init(); GPM_CultureAlert.initialized = true; }
